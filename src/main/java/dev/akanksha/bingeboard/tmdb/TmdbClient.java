@@ -21,6 +21,11 @@ public class TmdbClient {
     private final TmdbProperties props;
     private final Semaphore permits = new Semaphore(MAX_CONCURRENT);
 
+    @org.springframework.beans.factory.annotation.Autowired
+    public TmdbClient(org.springframework.beans.factory.ObjectProvider<RestClient.Builder> builders, TmdbProperties props) {
+        this(builders.getIfAvailable(RestClient::builder), props);
+    }
+
     public TmdbClient(RestClient.Builder builder, TmdbProperties props) {
         this.props = props;
         RestClient.Builder b = builder.baseUrl(props.baseUrl());

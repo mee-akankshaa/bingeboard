@@ -78,7 +78,7 @@ public final class CatalogueCodec {
         MAPPER.writeValue(out, root);
     }
 
-    static String encode(float[] v) {
+    public static String encode(float[] v) {
         ByteBuffer buf = ByteBuffer.allocate(v.length * 2).order(ByteOrder.LITTLE_ENDIAN);
         for (float f : v) {
             buf.putShort(Float.floatToFloat16(f));
@@ -86,7 +86,7 @@ public final class CatalogueCodec {
         return Base64.getEncoder().encodeToString(buf.array());
     }
 
-    static float[] decode(String s) {
+    public static float[] decode(String s) {
         ByteBuffer buf = ByteBuffer.wrap(Base64.getDecoder().decode(s)).order(ByteOrder.LITTLE_ENDIAN);
         float[] v = new float[buf.remaining() / 2];
         for (int i = 0; i < v.length; i++) {

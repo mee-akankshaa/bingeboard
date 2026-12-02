@@ -1,0 +1,187 @@
+package dev.akanksha.bingeboard.catalogue.build;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.ai.embedding.EmbeddingModel;
+
+import dev.akanksha.bingeboard.catalogue.Bucket;
+import dev.akanksha.bingeboard.catalogue.Catalogue;
+import dev.akanksha.bingeboard.catalogue.CatalogueCodec;
+import dev.akanksha.bingeboard.catalogue.CatalogueTitle;
+import dev.akanksha.bingeboard.tmdb.TmdbClient;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+class CatalogueBuilderTest {
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String SECRET_OVERVIEW = "OVERVIEW-TEXT-MUST-NOT-LEAK";
+
+    @TempDir
+    Path dir;
+
+    /** TMDB fake: every discover page returns ids page*10..page*10+9, so buckets overlap and must dedupe. */
+    private static TmdbClient fakeTmdb() {
+        TmdbClient tmdb = mock(TmdbClient.class);
+        when(tmdb.discover(anyString(), anyMap(), anyInt())).thenAnswer(inv -> {
+            int page = inv.getArgument(2);
+            ObjectNode root = JSON.createObjectNode();
+            root.put("page", page);
+            root.put("total_pages", 500);
+            ArrayNode results = root.putArray("results");
+            for (int i = 0; i < 10; i++) {
+                results.addObject().put("id", page * 10L + i).put("original_language", "en");
+            }
+            return root;
+        });
+        when(tmdb.summary(anyString(), anyLong())).thenAnswer(inv -> JSON.readTree(
+                "{\"title\":\"Title " + inv.getArgument(1) + "\",\"overview\":\"" + SECRET_OVERVIEW + "\"}"));
+        when(tmdb.keywords(anyString(), anyLong())).thenAnswer(inv -> JSON.readTree("{}"));
+        return tmdb;
+    }
+
+    /** Embedding fake: records batch sizes; returns 3-d vectors. */
+    private static EmbeddingModel fakeEmbedding(List<Integer> batches, int failAfterBatches) {
+        EmbeddingModel model = mock(EmbeddingModel.class);
+        when(model.embed(org.mockito.ArgumentMatchers.<List<String>>any())).thenAnswer(inv -> {
+            List<String> texts = inv.getArgument(0);
+            if (failAfterBatches >= 0 && batches.size() >= failAfterBatches) {
+                throw new IllegalStateException("quota exceeded");
+            }
+            batches.add(texts.size());
+            List<float[]> out = new ArrayList<>();
+            for (String t : texts) {
+                out.add(new float[] {t.length(), 1, 0});
+            }
+            return out;
+        });
+        return model;
+    }
+
+    private static Map<Bucket, Integer> targets(int each) {
+        Map<Bucket, Integer> t = new EnumMap<>(Bucket.class);
+        for (Bucket b : Bucket.values()) {
+            t.put(b, each);
+        }
+        return t;
+    }
+
+    private CatalogueBuilder builder(EmbeddingModel model, Map<Bucket, Integer> targets, List<Duration> sleeps) {
+        Clock fixed = Clock.fixed(Instant.parse("2026-12-02T00:00:00Z"), ZoneOffset.UTC);
+        return new CatalogueBuilder(fakeTmdb(), model, targets, "test-embed", 3, sleeps::add, fixed);
+    }
+
+    private Catalogue read(Path p) throws Exception {
+        try (InputStream in = Files.newInputStream(p)) {
+            return CatalogueCodec.read(in);
+        }
+    }
+
+    @Test
+    void fillsBucketsToTargetsWithoutDuplicates() throws Exception {
+        List<Integer> batches = new ArrayList<>();
+        Path out = dir.resolve("catalogue.json");
+        builder(fakeEmbedding(batches, -1), targets(5), new ArrayList<>()).build(dir.resolve("partial.json"), out);
+
+        Catalogue c = read(out);
+        assertThat(c.titles()).hasSize(5 * Bucket.values().length);
+        assertThat(new HashSet<>(c.titles().stream().map(CatalogueTitle::key).toList())).hasSize(c.titles().size());
+        for (Bucket b : Bucket.values()) {
+            List<CatalogueTitle> inBucket = c.titles().stream().filter(t -> t.bucket() == b).toList();
+            assertThat(inBucket).extracting(CatalogueTitle::rank).containsExactly(0, 1, 2, 3, 4);
+        }
+        assertThat(c.chips()).isNotEmpty();
+        assertThat(c.chips()).filteredOn(ch -> ch.bucket() == null).allSatisfy(ch -> assertThat(ch.vector()).isNotNull());
+        assertThat(c.model()).isEqualTo("test-embed");
+    }
+
+    @Test
+    void embedsInBatchesOfAtMost100AndWaitsBetweenBatches() throws Exception {
+        List<Integer> batches = new ArrayList<>();
+        List<Duration> sleeps = new ArrayList<>();
+        // 8 buckets x 30 = 240 titles -> 3 title batches (100, 100, 40) + 1 chip batch
+        builder(fakeEmbedding(batches, -1), targets(30), sleeps)
+                .build(dir.resolve("partial.json"), dir.resolve("catalogue.json"));
+
+        assertThat(batches).allSatisfy(size -> assertThat(size).isLessThanOrEqualTo(100));
+        assertThat(batches.subList(0, 3)).containsExactly(100, 100, 40);
+        assertThat(batches).hasSize(4);
+        // with a frozen clock every batch after the first waits the full minute
+        assertThat(sleeps).hasSize(3).allSatisfy(d -> assertThat(d).isEqualTo(Duration.ofSeconds(60)));
+    }
+
+    @Test
+    void resumesFromPartialWithoutReEmbedding() throws Exception {
+        Path partial = dir.resolve("partial.json");
+        Path out = dir.resolve("catalogue.json");
+        List<Integer> first = new ArrayList<>();
+        assertThatThrownBy(() -> builder(fakeEmbedding(first, 1), targets(30), new ArrayList<>()).build(partial, out))
+                .hasMessageContaining("quota");
+        assertThat(first).containsExactly(100);
+        assertThat(partial).exists();
+        assertThat(out).doesNotExist();
+
+        List<Integer> second = new ArrayList<>();
+        builder(fakeEmbedding(second, -1), targets(30), new ArrayList<>()).build(partial, out);
+
+        int titlesEmbeddedSecondTime = second.subList(0, second.size() - 1).stream().mapToInt(Integer::intValue).sum();
+        assertThat(titlesEmbeddedSecondTime).isEqualTo(240 - 100);
+        assertThat(read(out).titles()).hasSize(240);
+    }
+
+    @Test
+    void outputContainsNoTmdbText() throws Exception {
+        Path out = dir.resolve("catalogue.json");
+        builder(fakeEmbedding(new ArrayList<>(), -1), targets(3), new ArrayList<>()).build(dir.resolve("p.json"), out);
+
+        String json = Files.readString(out);
+        assertThat(json).doesNotContain(SECRET_OVERVIEW).doesNotContain("Title ");
+    }
+
+    @Test
+    void droppedTitleIsSkippedAndRanksStayContiguous() throws Exception {
+        TmdbClient tmdb = fakeTmdb();
+        AtomicInteger calls = new AtomicInteger();
+        when(tmdb.summary(anyString(), anyLong())).thenAnswer(inv -> {
+            long id = inv.getArgument(1);
+            if (id == 12 && calls.getAndIncrement() == 0) {
+                throw new dev.akanksha.bingeboard.tmdb.TitleNotFoundException("x:12");
+            }
+            return JSON.readTree("{\"title\":\"T\"}");
+        });
+        Clock fixed = Clock.fixed(Instant.parse("2026-12-02T00:00:00Z"), ZoneOffset.UTC);
+        Path out = dir.resolve("catalogue.json");
+        new CatalogueBuilder(tmdb, fakeEmbedding(new ArrayList<>(), -1), targets(5), "m", 3, d -> { }, fixed)
+                .build(dir.resolve("p.json"), out);
+
+        for (Bucket b : Bucket.values()) {
+            assertThat(read(out).titles().stream().filter(t -> t.bucket() == b).map(CatalogueTitle::rank).toList())
+                    .isEqualTo(java.util.stream.IntStream.range(0,
+                            (int) read(out).titles().stream().filter(t -> t.bucket() == b).count()).boxed().toList());
+        }
+    }
+}

@@ -1,0 +1,288 @@
+package dev.akanksha.bingeboard.catalogue.build;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.ai.embedding.EmbeddingModel;
+
+import dev.akanksha.bingeboard.catalogue.Bucket;
+import dev.akanksha.bingeboard.catalogue.Catalogue;
+import dev.akanksha.bingeboard.catalogue.CatalogueCodec;
+import dev.akanksha.bingeboard.catalogue.CatalogueTitle;
+import dev.akanksha.bingeboard.catalogue.Chip;
+import dev.akanksha.bingeboard.tmdb.TitleNotFoundException;
+import dev.akanksha.bingeboard.tmdb.TmdbClient;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Builds catalogue.json once, offline. Collects titles per bucket from TMDB, embeds them with
+ * Spring AI in batches of at most 100 a minute (the free-tier limit), and saves progress after
+ * every batch so an interrupted run resumes where it stopped.
+ */
+public class CatalogueBuilder {
+
+    /** Pause hook, so tests don't really wait. */
+    public interface Sleeper {
+        void sleep(Duration d) throws InterruptedException;
+    }
+
+    static final int BATCH = 100;
+    static final Duration WINDOW = Duration.ofSeconds(60);
+    private static final int MAX_PAGES = 500;
+    private static final Logger log = LoggerFactory.getLogger(CatalogueBuilder.class);
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    /** A collected title waiting for (or holding) its vector. */
+    record Pending(String key, long id, String type, Bucket bucket) {
+    }
+
+    /** Progress saved between runs. */
+    record State(List<Pending> pending, Map<String, String> vectors, Set<String> dropped,
+            Map<String, String> chipVectors) {
+    }
+
+    private final TmdbClient tmdb;
+    private final EmbeddingModel embeddings;
+    private final Map<Bucket, Integer> targets;
+    private final String model;
+    private final int dimensions;
+    private final Sleeper sleeper;
+    private final Clock clock;
+    private Instant lastEmbed;
+
+    public CatalogueBuilder(TmdbClient tmdb, EmbeddingModel embeddings, Map<Bucket, Integer> targets, String model,
+            int dimensions, Sleeper sleeper, Clock clock) {
+        this.tmdb = tmdb;
+        this.embeddings = embeddings;
+        this.targets = new EnumMap<>(targets);
+        this.model = model;
+        this.dimensions = dimensions;
+        this.sleeper = sleeper;
+        this.clock = clock;
+    }
+
+    public static Map<Bucket, Integer> defaultTargets() {
+        Map<Bucket, Integer> t = new EnumMap<>(Bucket.class);
+        for (Bucket b : Bucket.values()) {
+            t.put(b, b.target());
+        }
+        return t;
+    }
+
+    public void build(Path partial, Path output) {
+        State state = Files.exists(partial) ? load(partial) : new State(collect(), new LinkedHashMap<>(),
+                new LinkedHashSet<>(), new LinkedHashMap<>());
+        save(state, partial);
+        log.info("Catalogue: {} titles collected, {} already embedded", state.pending().size(), state.vectors().size());
+
+        List<Pending> todo = state.pending().stream()
+                .filter(p -> !state.vectors().containsKey(p.key()) && !state.dropped().contains(p.key()))
+                .toList();
+        for (int from = 0; from < todo.size(); from += BATCH) {
+            List<Pending> batch = todo.subList(from, Math.min(from + BATCH, todo.size()));
+            Map<Pending, String> texts = texts(batch, state.dropped());
+            if (!texts.isEmpty()) {
+                List<float[]> vectors = embed(new ArrayList<>(texts.values()));
+                int i = 0;
+                for (Pending p : texts.keySet()) {
+                    state.vectors().put(p.key(), CatalogueCodec.encode(vectors.get(i++)));
+                }
+            }
+            save(state, partial);
+            log.info("Catalogue: embedded {}/{}", state.vectors().size(), state.pending().size());
+        }
+
+        if (state.chipVectors().isEmpty()) {
+            List<ChipPhrases.Phrase> phrases = ChipPhrases.ALL.stream().filter(p -> p.text() != null).toList();
+            List<float[]> vectors = embed(phrases.stream().map(ChipPhrases.Phrase::text).toList());
+            for (int i = 0; i < phrases.size(); i++) {
+                state.chipVectors().put(phrases.get(i).key(), CatalogueCodec.encode(vectors.get(i)));
+            }
+            save(state, partial);
+        }
+
+        write(toCatalogue(state), output);
+        log.info("Catalogue written to {}", output);
+    }
+
+    private List<Pending> collect() {
+        List<Pending> all = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Bucket bucket : Bucket.values()) {
+            int target = targets.getOrDefault(bucket, 0);
+            List<BucketQuery.Query> queries = BucketQuery.forBucket(bucket);
+            int[] pages = new int[queries.size()];
+            boolean[] exhausted = new boolean[queries.size()];
+            int count = 0;
+            while (count < target && !allTrue(exhausted)) {
+                for (int q = 0; q < queries.size() && count < target; q++) {
+                    if (exhausted[q]) {
+                        continue;
+                    }
+                    BucketQuery.Query query = queries.get(q);
+                    JsonNode page = tmdb.discover(query.type(), query.params(), ++pages[q]);
+                    JsonNode results = page.path("results");
+                    if (results.isEmpty() || pages[q] >= Math.min(MAX_PAGES, page.path("total_pages").asInt(1))) {
+                        exhausted[q] = true;
+                    }
+                    for (JsonNode r : results) {
+                        if (count >= target) {
+                            break;
+                        }
+                        long id = r.path("id").asLong();
+                        String key = query.type() + ":" + id;
+                        if (query.excludeLanguages().contains(r.path("original_language").asString(""))
+                                || !seen.add(key)) {
+                            continue;
+                        }
+                        all.add(new Pending(key, id, query.type(), bucket));
+                        count++;
+                    }
+                }
+            }
+            log.info("Catalogue: {} -> {} titles", bucket, count);
+        }
+        return all;
+    }
+
+    /** Fetches details and keywords in parallel; titles TMDB no longer has are marked dropped. */
+    private Map<Pending, String> texts(List<Pending> batch, Set<String> dropped) {
+        Map<Pending, String> out = new LinkedHashMap<>();
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Map<Pending, Future<Optional<String>>> futures = new LinkedHashMap<>();
+            for (Pending p : batch) {
+                futures.put(p, pool.submit(() -> text(p)));
+            }
+            for (Map.Entry<Pending, Future<Optional<String>>> e : futures.entrySet()) {
+                Optional<String> text;
+                try {
+                    text = e.getValue().get();
+                }
+                catch (Exception ex) {
+                    throw new IllegalStateException("TMDB failed for " + e.getKey().key(), ex);
+                }
+                if (text.isPresent()) {
+                    out.put(e.getKey(), text.get());
+                }
+                else {
+                    dropped.add(e.getKey().key());
+                }
+            }
+        }
+        return out;
+    }
+
+    private Optional<String> text(Pending p) {
+        try {
+            JsonNode details = tmdb.summary(p.type(), p.id());
+            JsonNode keywords = tmdb.keywords(p.type(), p.id());
+            return Optional.of(EmbeddingText.of(details, keywords, p.type()));
+        }
+        catch (TitleNotFoundException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** Embeds one batch, first waiting so batches are at least a minute apart. */
+    private List<float[]> embed(List<String> texts) {
+        if (lastEmbed != null) {
+            Duration wait = WINDOW.minus(Duration.between(lastEmbed, clock.instant()));
+            if (!wait.isNegative() && !wait.isZero()) {
+                try {
+                    sleeper.sleep(wait);
+                }
+                catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Interrupted", e);
+                }
+            }
+        }
+        List<float[]> vectors = embeddings.embed(texts);
+        lastEmbed = clock.instant();
+        return vectors;
+    }
+
+    private Catalogue toCatalogue(State state) {
+        Map<Bucket, Integer> ranks = new HashMap<>();
+        List<CatalogueTitle> titles = new ArrayList<>();
+        for (Pending p : state.pending()) {
+            String v = state.vectors().get(p.key());
+            if (v == null) {
+                continue;
+            }
+            int rank = ranks.merge(p.bucket(), 1, Integer::sum) - 1;
+            titles.add(new CatalogueTitle(p.id(), p.type(), p.bucket(), rank, CatalogueCodec.decode(v)));
+        }
+        List<Chip> chips = new ArrayList<>();
+        for (ChipPhrases.Phrase ph : ChipPhrases.ALL) {
+            float[] v = ph.text() == null ? null : CatalogueCodec.decode(state.chipVectors().get(ph.key()));
+            chips.add(new Chip(ph.key(), ph.label(), ph.kind(), ph.bucket(), v));
+        }
+        return new Catalogue(model, dimensions, titles, chips);
+    }
+
+    private static boolean allTrue(boolean[] flags) {
+        for (boolean f : flags) {
+            if (!f) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static State load(Path partial) {
+        State s = JSON.readValue(partial.toFile(), State.class);
+        return new State(new ArrayList<>(s.pending()), new LinkedHashMap<>(s.vectors()),
+                new LinkedHashSet<>(s.dropped()), new LinkedHashMap<>(s.chipVectors()));
+    }
+
+    private static void save(State state, Path partial) {
+        try {
+            if (partial.getParent() != null) {
+                Files.createDirectories(partial.getParent());
+            }
+            Path tmp = partial.resolveSibling(partial.getFileName() + ".tmp");
+            JSON.writeValue(tmp.toFile(), state);
+            Files.move(tmp, partial, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static void write(Catalogue catalogue, Path output) {
+        try {
+            if (output.getParent() != null) {
+                Files.createDirectories(output.getParent());
+            }
+            try (OutputStream out = Files.newOutputStream(output)) {
+                CatalogueCodec.write(catalogue, out);
+            }
+        }
+        catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}
