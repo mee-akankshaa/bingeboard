@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: bingeboard
+    runtime: docker
+    plan: free
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /api/info
+    envVars:
+      - key: TMDB_TOKEN
+        sync: false # entered in the Render dashboard, never committed
