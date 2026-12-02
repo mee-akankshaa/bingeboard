@@ -17,7 +17,7 @@ import org.springframework.stereotype.Service;
  * for up to 24 hours (at most 4,000). Titles TMDB no longer has are remembered as empty.
  */
 @Service
-public class TitleSummaryService {
+public class TitleSummaryService implements dev.akanksha.bingeboard.reco.CardSource {
 
     private static final Logger log = LoggerFactory.getLogger(TitleSummaryService.class);
 
@@ -34,6 +34,7 @@ public class TitleSummaryService {
     }
 
     /** Fetches many cards in parallel; the result lines up with the input keys. */
+    @Override
     public List<Optional<TitleCard>> cards(List<String> keys) {
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<Optional<TitleCard>>> futures = keys.stream().map(k -> pool.submit(() -> card(k))).toList();
