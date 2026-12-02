@@ -1,0 +1,97 @@
+{
+ "id": 9001,
+ "title": "The Quiet Harbour",
+ "release_date": "2019-05-03",
+ "poster_path": "/p1.jpg",
+ "backdrop_path": "/b1.jpg",
+ "overview": "A harbour master uncovers a smuggling ring.",
+ "genres": [
+  {
+   "id": 18,
+   "name": "Drama"
+  },
+  {
+   "id": 53,
+   "name": "Thriller"
+  }
+ ],
+ "vote_average": 7.6,
+ "runtime": 118,
+ "status": "Released",
+ "original_language": "en",
+ "origin_country": [
+  "GB"
+ ],
+ "watch/providers": {
+  "results": {
+   "IN": {
+    "link": "https://www.themoviedb.org/movie/9001/watch?locale=IN",
+    "flatrate": [
+     {
+      "provider_name": "Netflix",
+      "logo_path": "/n.jpg"
+     }
+    ],
+    "rent": [
+     {
+      "provider_name": "Apple TV",
+      "logo_path": "/a.jpg"
+     }
+    ]
+   },
+   "US": {
+    "link": "https://www.themoviedb.org/movie/9001/watch?locale=US",
+    "buy": [
+     {
+      "provider_name": "Google Play Movies",
+      "logo_path": "/g.jpg"
+     }
+    ]
+   }
+  }
+ },
+ "credits": {
+  "cast": [
+   {
+    "name": "Actor 0",
+    "order": 0
+   },
+   {
+    "name": "Actor 1",
+    "order": 1
+   },
+   {
+    "name": "Actor 2",
+    "order": 2
+   },
+   {
+    "name": "Actor 3",
+    "order": 3
+   },
+   {
+    "name": "Actor 4",
+    "order": 4
+   },
+   {
+    "name": "Actor 5",
+    "order": 5
+   },
+   {
+    "name": "Actor 6",
+    "order": 6
+   },
+   {
+    "name": "Actor 7",
+    "order": 7
+   },
+   {
+    "name": "Actor 8",
+    "order": 8
+   },
+   {
+    "name": "Actor 9",
+    "order": 9
+   }
+  ]
+ }
+}

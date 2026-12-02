@@ -1,0 +1,91 @@
+{
+ "id": 7001,
+ "name": "Village Diaries",
+ "first_air_date": "2020-04-03",
+ "poster_path": "/t.jpg",
+ "backdrop_path": null,
+ "overview": "An engineer takes a job in a small village office.",
+ "genres": [
+  {
+   "id": 35,
+   "name": "Comedy"
+  },
+  {
+   "id": 18,
+   "name": "Drama"
+  }
+ ],
+ "vote_average": 8.9,
+ "episode_run_time": [
+  35
+ ],
+ "status": "Returning Series",
+ "number_of_seasons": 3,
+ "number_of_episodes": 24,
+ "next_episode_to_air": {
+  "air_date": "2027-01-15"
+ },
+ "seasons": [
+  {
+   "name": "Specials",
+   "season_number": 0,
+   "air_date": "2021-01-01",
+   "episode_count": 2,
+   "poster_path": null
+  },
+  {
+   "name": "Season 1",
+   "season_number": 1,
+   "air_date": "2020-04-03",
+   "episode_count": 8,
+   "poster_path": "/s1.jpg"
+  },
+  {
+   "name": "Season 2",
+   "season_number": 2,
+   "air_date": "2022-05-20",
+   "episode_count": 8,
+   "poster_path": "/s2.jpg"
+  },
+  {
+   "name": "Season 3",
+   "season_number": 3,
+   "air_date": "2024-05-28",
+   "episode_count": 8,
+   "poster_path": null
+  }
+ ],
+ "original_language": "hi",
+ "origin_country": [
+  "IN"
+ ],
+ "watch/providers": {
+  "results": {
+   "IN": {
+    "link": "https://www.themoviedb.org/tv/7001/watch?locale=IN",
+    "flatrate": [
+     {
+      "provider_name": "Prime Video",
+      "logo_path": "/pv.jpg"
+     }
+    ],
+    "ads": [
+     {
+      "provider_name": "MX Player",
+      "logo_path": "/mx.jpg"
+     }
+    ]
+   }
+  }
+ },
+ "aggregate_credits": {
+  "cast": [
+   {
+    "name": "Lead A"
+   },
+   {
+    "name": "Lead B"
+   }
+  ]
+ }
+}
