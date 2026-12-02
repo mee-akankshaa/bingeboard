@@ -38,6 +38,6 @@ class BuildRunner implements CommandLineRunner {
     public void run(String... args) {
         new CatalogueBuilder(tmdb, embeddings, CatalogueBuilder.defaultTargets(), model, dimensions,
                 d -> Thread.sleep(d), Clock.systemUTC())
-                .build(Path.of("target/catalogue-partial.json"), Path.of("src/main/resources/catalogue/catalogue.json"));
+                .build(Path.of("catalogue-build/partial.json"), Path.of("src/main/resources/catalogue/catalogue.json"));
     }
 }

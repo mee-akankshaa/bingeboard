@@ -59,9 +59,16 @@ public class CatalogueBuilder {
     }
 
     /** Progress saved between runs. */
-    record State(List<Pending> pending, Map<String, String> vectors, Set<String> dropped,
-            Map<String, String> chipVectors) {
+    record State(String model, int dimensions, List<Pending> pending, Map<String, String> vectors,
+            Set<String> dropped, Map<String, String> chipVectors) {
     }
+
+    /**
+     * Buckets are filled in this order and a title belongs to the first bucket that claims it, so the
+     * specific sections (anime, K-drama, Indian…) keep their titles instead of the broad global ones.
+     */
+    static final List<Bucket> FILL_ORDER = List.of(Bucket.ANIME, Bucket.KDRAMA, Bucket.ASIAN_DRAMA,
+            Bucket.INDIAN_MOVIES, Bucket.INDIAN_SERIES, Bucket.SITCOMS, Bucket.GLOBAL_SERIES, Bucket.GLOBAL_MOVIES);
 
     private final TmdbClient tmdb;
     private final EmbeddingModel embeddings;
@@ -92,8 +99,21 @@ public class CatalogueBuilder {
     }
 
     public void build(Path partial, Path output) {
-        State state = Files.exists(partial) ? load(partial) : new State(collect(), new LinkedHashMap<>(),
-                new LinkedHashSet<>(), new LinkedHashMap<>());
+        boolean resuming = Files.exists(partial);
+        State state;
+        if (resuming) {
+            state = load(partial);
+            if (!model.equals(state.model()) || dimensions != state.dimensions()) {
+                throw new IllegalStateException("Partial build " + partial + " used " + state.model() + "/"
+                        + state.dimensions() + " but this run uses " + model + "/" + dimensions
+                        + "; delete it to start over");
+            }
+            lastEmbed = clock.instant(); // the previous run may have just used this minute's quota
+        }
+        else {
+            state = new State(model, dimensions, collect(), new LinkedHashMap<>(), new LinkedHashSet<>(),
+                    new LinkedHashMap<>());
+        }
         save(state, partial);
         log.info("Catalogue: {} titles collected, {} already embedded", state.pending().size(), state.vectors().size());
 
@@ -130,7 +150,7 @@ public class CatalogueBuilder {
     private List<Pending> collect() {
         List<Pending> all = new ArrayList<>();
         Set<String> seen = new HashSet<>();
-        for (Bucket bucket : Bucket.values()) {
+        for (Bucket bucket : FILL_ORDER) {
             int target = targets.getOrDefault(bucket, 0);
             List<BucketQuery.Query> queries = BucketQuery.forBucket(bucket);
             int[] pages = new int[queries.size()];
@@ -221,6 +241,16 @@ public class CatalogueBuilder {
         }
         List<float[]> vectors = embeddings.embed(texts);
         lastEmbed = clock.instant();
+        if (vectors.size() != texts.size()) {
+            throw new IllegalStateException("Embedding model returned " + vectors.size() + " vectors for "
+                    + texts.size() + " texts");
+        }
+        for (float[] v : vectors) {
+            if (v.length != dimensions) {
+                throw new IllegalStateException("Embedding model returned " + v.length + " dimensions, expected "
+                        + dimensions);
+            }
+        }
         return vectors;
     }
 
@@ -254,7 +284,7 @@ public class CatalogueBuilder {
 
     private static State load(Path partial) {
         State s = JSON.readValue(partial.toFile(), State.class);
-        return new State(new ArrayList<>(s.pending()), new LinkedHashMap<>(s.vectors()),
+        return new State(s.model(), s.dimensions(), new ArrayList<>(s.pending()), new LinkedHashMap<>(s.vectors()),
                 new LinkedHashSet<>(s.dropped()), new LinkedHashMap<>(s.chipVectors()));
     }
 

@@ -33,3 +33,6 @@ build/
 .vscode/
 
 .superpowers/
+
+# catalogue build progress (resumable)
+catalogue-build/

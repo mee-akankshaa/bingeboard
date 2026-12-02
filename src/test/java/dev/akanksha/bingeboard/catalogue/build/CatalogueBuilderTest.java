@@ -184,4 +184,59 @@ class CatalogueBuilderTest {
                             (int) read(out).titles().stream().filter(t -> t.bucket() == b).count()).boxed().toList());
         }
     }
+
+    @Test
+    void specificBucketsWinTitlesThatAlsoMatchGlobalMovies() throws Exception {
+        Path out = dir.resolve("catalogue.json");
+        builder(fakeEmbedding(new ArrayList<>(), -1), targets(5), new ArrayList<>()).build(dir.resolve("p.json"), out);
+
+        // the fake returns the same ids for every query; movie:10 must not be claimed by GLOBAL_MOVIES first
+        assertThat(read(out).find("movie:10").orElseThrow().bucket()).isNotEqualTo(Bucket.GLOBAL_MOVIES);
+    }
+
+    @Test
+    void rejectsVectorsOfTheWrongLength() {
+        EmbeddingModel wrong = mock(EmbeddingModel.class);
+        when(wrong.embed(org.mockito.ArgumentMatchers.<List<String>>any()))
+                .thenAnswer(inv -> ((List<?>) inv.getArgument(0)).stream().map(x -> new float[] {1, 2, 3, 4, 5}).toList());
+
+        assertThatThrownBy(() -> builder(wrong, targets(2), new ArrayList<>())
+                .build(dir.resolve("p.json"), dir.resolve("c.json")))
+                .hasMessageContaining("dimensions");
+    }
+
+    @Test
+    void rejectsMissingVectors() {
+        EmbeddingModel shortModel = mock(EmbeddingModel.class);
+        when(shortModel.embed(org.mockito.ArgumentMatchers.<List<String>>any()))
+                .thenAnswer(inv -> List.of(new float[] {1, 1, 0}));
+
+        assertThatThrownBy(() -> builder(shortModel, targets(2), new ArrayList<>())
+                .build(dir.resolve("p.json"), dir.resolve("c.json")))
+                .hasMessageContaining("vectors");
+    }
+
+    @Test
+    void refusesToResumeWithADifferentModel() {
+        Path partial = dir.resolve("partial.json");
+        assertThatThrownBy(() -> builder(fakeEmbedding(new ArrayList<>(), 1), targets(30), new ArrayList<>())
+                .build(partial, dir.resolve("c.json"))).hasMessageContaining("quota");
+
+        Clock fixed = Clock.fixed(Instant.parse("2026-12-02T00:00:00Z"), ZoneOffset.UTC);
+        CatalogueBuilder other = new CatalogueBuilder(fakeTmdb(), fakeEmbedding(new ArrayList<>(), -1), targets(30),
+                "other-model", 3, d -> { }, fixed);
+        assertThatThrownBy(() -> other.build(partial, dir.resolve("c.json"))).hasMessageContaining("other-model");
+    }
+
+    @Test
+    void resumedRunWaitsBeforeItsFirstBatch() {
+        Path partial = dir.resolve("partial.json");
+        assertThatThrownBy(() -> builder(fakeEmbedding(new ArrayList<>(), 1), targets(30), new ArrayList<>())
+                .build(partial, dir.resolve("c.json"))).hasMessageContaining("quota");
+
+        List<Duration> sleeps = new ArrayList<>();
+        builder(fakeEmbedding(new ArrayList<>(), -1), targets(30), sleeps).build(partial, dir.resolve("c.json"));
+        // 140 titles left -> 2 title batches + 1 chip batch, each preceded by a wait (the first too)
+        assertThat(sleeps).hasSize(3);
+    }
 }

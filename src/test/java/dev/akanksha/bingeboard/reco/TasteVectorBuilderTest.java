@@ -143,4 +143,15 @@ class TasteVectorBuilderTest {
         }
         assertThat(VectorMath.cosine(t.positive(), COMEDY)).isGreaterThan(0.95);
     }
+
+    @Test
+    void eventWithoutTimestampIsIgnored() {
+        String comedy = firstIn(catalogue, COMEDY);
+        String crime = firstIn(catalogue, CRIME);
+        TasteVector t = builder.build(profile(List.of(), List.of(
+                new ProfileEvent(crime, EventType.SAVE, null),
+                new ProfileEvent(comedy, EventType.SAVE, NOW.toEpochMilli()))), NOW);
+
+        assertThat(t.seen()).containsExactly(comedy);
+    }
 }

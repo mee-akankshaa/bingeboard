@@ -198,6 +198,8 @@ main { padding: 22px 24px 40px; max-width: 1600px; margin: 0 auto; }
 .season strong { color: var(--paper); display: block; font-size: 13px; }
 .story { font-size: 16px; line-height: 1.6; margin: 0; max-width: 62ch; }
 .cast { color: var(--muted); margin: 0; }
+.d-fallback { margin-top: 0; padding-top: 32px; }
+.d-fallback .d-title { margin-top: 20px; }
 .d-similar { padding: 0 32px 32px; }
 .d-loading { padding: 120px 32px; text-align: center; color: var(--muted); }
 

@@ -134,7 +134,7 @@ function cardHtml(card, i) {
   const k = card.key;
   const saved = Profile.isSaved(k);
   return `
-  <article class="card" data-key="${k}" style="--i:${i % PAGE}" tabindex="0" aria-label="${esc(t.title)}">
+  <article class="card" data-key="${esc(k)}" style="--i:${i % PAGE}" tabindex="0" aria-label="${esc(t.title)}">
     <div class="poster">
       <img src="${esc(t.posterUrl)}" alt="" loading="lazy">
       ${saved ? `<svg class="save-flag" aria-label="Saved"><use href="#i-saved"/></svg>` : ""}
@@ -303,7 +303,19 @@ async function renderDetails(key, type, id, country) {
   try {
     d = await api(`/api/titles/${type}/${id}?country=${country}`);
   } catch (e) {
-    body.innerHTML = `<div class="d-loading">${esc(e.message)}</div>`;
+    // TMDB is down: still show what we know from the card (spec 5.6), with a retry.
+    const c = state.cardCache.get(key);
+    body.innerHTML = c ? `
+      <div class="d-main d-fallback">
+        <div>${c.posterUrl ? `<img class="d-poster" src="${esc(c.posterUrl)}" alt="">` : `<div class="d-poster"></div>`}</div>
+        <div>
+          <h2 id="d-title" class="d-title">${esc(c.title)}</h2>
+          <div class="d-facts">${c.year ? `<span>${c.year}</span>` : ""}<span>${type === "tv" ? "Series" : "Movie"}</span></div>
+          <p class="cast">${esc(e.message)}</p>
+          <div class="d-buttons"><button class="btn" id="d-retry">Try again</button></div>
+        </div>
+      </div>` : `<div class="d-loading">${esc(e.message)}<br><br><button class="btn" id="d-retry">Try again</button></div>`;
+    $("#d-retry").onclick = () => renderDetails(key, type, id, country);
     return;
   }
   if ($("#details").dataset.key && $("#details").dataset.key !== key) return;

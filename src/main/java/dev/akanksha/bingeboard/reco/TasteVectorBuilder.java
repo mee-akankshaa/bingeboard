@@ -100,7 +100,8 @@ public class TasteVectorBuilder {
     private List<ProfileEvent> sanitise(List<ProfileEvent> raw, Instant now) {
         long nowMs = now.toEpochMilli();
         List<ProfileEvent> valid = raw.stream()
-                .filter(e -> e != null && e.type() != null && e.key() != null && catalogue.find(e.key()).isPresent())
+                .filter(e -> e != null && e.type() != null && e.key() != null && e.at() != null
+                        && catalogue.find(e.key()).isPresent())
                 .map(e -> new ProfileEvent(e.key(), e.type(), Math.max(nowMs - MAX_AGE_MS, Math.min(nowMs, e.at()))))
                 .sorted(Comparator.comparingLong(ProfileEvent::at))
                 .toList();

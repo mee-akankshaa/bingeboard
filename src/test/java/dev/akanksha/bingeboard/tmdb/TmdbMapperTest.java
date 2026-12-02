@@ -89,4 +89,20 @@ class TmdbMapperTest {
         assertThat(d.seasonList()).singleElement().extracting(TitleDetails.Season::year).isNull();
         assertThat(d.cast()).isEmpty();
     }
+
+    @Test
+    void unsafeImagePathsAndLinksAreDropped() {
+        tools.jackson.databind.node.ObjectNode j = (tools.jackson.databind.node.ObjectNode) fixture("movie-details.json");
+        j.put("poster_path", "/x.jpg') ;background:url(javascript:alert(1)");
+        j.put("backdrop_path", "/ok_b-1.jpg");
+        ((tools.jackson.databind.node.ObjectNode) j.path("watch/providers").path("results").path("IN"))
+                .put("link", "javascript:alert(1)");
+
+        TitleDetails d = TmdbMapper.details("movie", j, "IN");
+
+        assertThat(d.posterUrl()).isNull();
+        assertThat(d.backdropUrl()).isEqualTo("https://image.tmdb.org/t/p/w780/ok_b-1.jpg");
+        assertThat(d.providers().link()).isNull();
+        assertThat(TmdbMapper.card("movie", j).posterUrl()).isNull();
+    }
 }

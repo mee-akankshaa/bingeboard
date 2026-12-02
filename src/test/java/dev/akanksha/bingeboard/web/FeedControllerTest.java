@@ -103,4 +103,12 @@ class FeedControllerTest {
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.detail").value("Titles unavailable, try again"));
     }
+
+    @Test
+    void eventWithMissingTimestampDoesNotFailTheRequest() throws Exception {
+        when(feed.feed(any(), anyList(), anyInt())).thenReturn(new FeedPage(List.of(), false, TasteSummary.empty()));
+        mvc.perform(post("/api/feed").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"profile\":{\"events\":[{\"key\":\"movie:100\",\"type\":\"OPEN\"},{\"key\":\"movie:102\",\"type\":\"OPEN\",\"at\":null}]}}"))
+                .andExpect(status().isOk());
+    }
 }

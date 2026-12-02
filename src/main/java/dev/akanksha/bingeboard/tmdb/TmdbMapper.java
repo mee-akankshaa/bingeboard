@@ -11,6 +11,8 @@ public final class TmdbMapper {
 
     private static final String IMG = "https://image.tmdb.org/t/p/";
     private static final int CAST_LIMIT = 8;
+    /** TMDB image paths look like "/abc123.jpg"; anything else is dropped so it can't break out of a URL or CSS. */
+    private static final java.util.regex.Pattern SAFE_PATH = java.util.regex.Pattern.compile("/[A-Za-z0-9._-]+");
 
     private TmdbMapper() {
     }
@@ -133,7 +135,7 @@ public final class TmdbMapper {
         List<TitleDetails.Provider> free = new ArrayList<>(providerList(p.path("free")));
         free.addAll(providerList(p.path("ads")));
         return new TitleDetails.Providers(
-                text(p.path("link")),
+                safeLink(text(p.path("link"))),
                 providerList(p.path("flatrate")),
                 List.copyOf(free),
                 providerList(p.path("rent")),
@@ -164,7 +166,11 @@ public final class TmdbMapper {
 
     private static String image(String size, JsonNode path) {
         String p = text(path);
-        return p == null ? null : IMG + size + p;
+        return p == null || !SAFE_PATH.matcher(p).matches() ? null : IMG + size + p;
+    }
+
+    private static String safeLink(String link) {
+        return link != null && link.startsWith("https://") && !link.contains("'") && !link.contains("\"") ? link : null;
     }
 
     /** Non-blank text or null. */
