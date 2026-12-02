@@ -14,7 +14,9 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * @param country two-letter country code for where-to-watch
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record TasteProfile(List<String> chips, List<ProfileEvent> events, Map<String, Integer> shown, String country) {
+public record TasteProfile(@jakarta.validation.constraints.Size(max = 50) List<String> chips,
+        @jakarta.validation.constraints.Size(max = 1_000) List<ProfileEvent> events,
+        @jakarta.validation.constraints.Size(max = 2_000) Map<String, Integer> shown, String country) {
 
     public TasteProfile {
         chips = chips == null ? List.of() : chips;

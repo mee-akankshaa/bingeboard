@@ -31,6 +31,7 @@ import dev.akanksha.bingeboard.catalogue.VectorMath;
 public class TasteVectorBuilder {
 
     public static final int MAX_EVENTS = 200;
+    static final long MAX_AGE_MS = 365L * 86_400_000L;
     static final double HALF_LIFE_DAYS = 7;
     static final double NEGATIVE_WEIGHT = 2.0;
     private static final Map<EventType, Double> WEIGHTS = new EnumMap<>(Map.of(
@@ -100,7 +101,7 @@ public class TasteVectorBuilder {
         long nowMs = now.toEpochMilli();
         List<ProfileEvent> valid = raw.stream()
                 .filter(e -> e != null && e.type() != null && e.key() != null && catalogue.find(e.key()).isPresent())
-                .map(e -> e.at() > nowMs ? new ProfileEvent(e.key(), e.type(), nowMs) : e)
+                .map(e -> new ProfileEvent(e.key(), e.type(), Math.max(nowMs - MAX_AGE_MS, Math.min(nowMs, e.at()))))
                 .sorted(Comparator.comparingLong(ProfileEvent::at))
                 .toList();
         return valid.subList(Math.max(0, valid.size() - MAX_EVENTS), valid.size());

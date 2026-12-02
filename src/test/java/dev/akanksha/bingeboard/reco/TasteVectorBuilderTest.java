@@ -130,4 +130,17 @@ class TasteVectorBuilderTest {
         assertThat(VectorMath.cosine(t.positive(), COMEDY)).isGreaterThan(0.95);
         assertThat(t.eventsUsed()).isLessThanOrEqualTo(TasteVectorBuilder.MAX_EVENTS);
     }
+
+    @Test
+    void ancientOrOverflowingTimestampIsClamped() {
+        String comedy = firstIn(catalogue, COMEDY);
+        TasteVector t = builder.build(profile(List.of(), List.of(
+                new ProfileEvent(comedy, EventType.OPEN, Long.MIN_VALUE))), NOW);
+
+        assertThat(t.positive()).isNotNull();
+        for (float x : t.positive()) {
+            assertThat(Float.isFinite(x)).isTrue();
+        }
+        assertThat(VectorMath.cosine(t.positive(), COMEDY)).isGreaterThan(0.95);
+    }
 }

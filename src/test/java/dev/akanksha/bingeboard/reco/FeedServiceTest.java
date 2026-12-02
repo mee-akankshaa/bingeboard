@@ -158,4 +158,15 @@ class FeedServiceTest {
         FeedPage page = service().feed(profile(List.of("comedy"), List.of()), List.of(), 10);
         assertThat(page.cards()).allSatisfy(c -> assertThat(c.slot()).isEqualTo(Slot.FOR_YOU));
     }
+
+    @Test
+    void allCardsMissingWhileTitlesRemainIsUnavailableNotEmpty() {
+        StubCards outage = new StubCards();
+        catalogue.titles().forEach(t -> outage.missing(t.key()));
+        cards = outage;
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> service().feed(profile(List.of("comedy"), List.of()), List.of(), 10))
+                .isInstanceOf(TitlesUnavailableException.class);
+    }
 }

@@ -27,27 +27,31 @@ class TitleController {
 
     private final TitleDetailsService details;
     private final SimilarService similar;
+    private final dev.akanksha.bingeboard.catalogue.Catalogue catalogue;
 
-    TitleController(TitleDetailsService details, SimilarService similar) {
+    TitleController(TitleDetailsService details, SimilarService similar,
+            dev.akanksha.bingeboard.catalogue.Catalogue catalogue) {
         this.details = details;
         this.similar = similar;
+        this.catalogue = catalogue;
     }
 
     /** Live details from TMDB, including where to watch in {@code country}. Nothing is stored. */
     @GetMapping("/api/titles/{type}/{id}")
     TitleDetails details(@PathVariable String type, @PathVariable long id,
             @RequestParam(defaultValue = "IN") @Pattern(regexp = "[A-Za-z]{2}") String country) {
-        return details.details(checkType(type), id, country.toUpperCase());
+        return details.details(check(type, id), id, country.toUpperCase());
     }
 
     @GetMapping("/api/titles/{type}/{id}/similar")
     List<FeedCard> similar(@PathVariable String type, @PathVariable long id,
             @RequestParam(defaultValue = "20") @Min(1) @Max(60) int size) {
-        return similar.similar(checkType(type) + ":" + id, size);
+        return similar.similar(check(type, id) + ":" + id, size);
     }
 
-    private static String checkType(String type) {
-        if (!TYPES.contains(type)) {
+    /** Only catalogue titles are served, so nobody can use this API to fetch (and cache) all of TMDB. */
+    private String check(String type, long id) {
+        if (!TYPES.contains(type) || catalogue.find(type + ":" + id).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Title not found");
         }
         return type;

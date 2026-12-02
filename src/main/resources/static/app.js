@@ -197,16 +197,24 @@ async function loadFeed(reset = false) {
     state.taste = page.taste;
     renderTaste();
     appendCards(page.cards);
-    if (!$("#board").children.length) {
+    if (!$("#board").children.length && !page.hasMore) {
       $("#empty").textContent = "You've seen the whole board. Reset your taste to start over.";
       $("#empty").hidden = false;
     }
   } catch (e) {
-    toast(e.message);
+    toast(e.status === 503 ? "Titles are slow to load right now. Scroll again in a moment." : e.message);
+    state.retryAfterError = true;
   } finally {
     state.loading = false;
     $("#loading").hidden = true;
   }
+  // A short page leaves the sentinel on screen, so the observer won't fire again: check by hand.
+  if (!state.retryAfterError && state.hasMore && state.view === "feed" && sentinelNear()) loadFeed();
+  state.retryAfterError = false;
+}
+
+function sentinelNear() {
+  return $("#sentinel").getBoundingClientRect().top < window.innerHeight + 800;
 }
 
 async function showSaved() {

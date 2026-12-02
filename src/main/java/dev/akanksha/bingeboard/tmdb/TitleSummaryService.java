@@ -40,7 +40,7 @@ public class TitleSummaryService implements dev.akanksha.bingeboard.reco.CardSou
             List<Future<Optional<TitleCard>>> futures = keys.stream().map(k -> pool.submit(() -> card(k))).toList();
             return futures.stream().map(f -> {
                 try {
-                    return f.get();
+                    return f.get(15, java.util.concurrent.TimeUnit.SECONDS);
                 }
                 catch (Exception e) {
                     return Optional.<TitleCard>empty();

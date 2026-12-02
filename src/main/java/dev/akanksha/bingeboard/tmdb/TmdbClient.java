@@ -16,6 +16,9 @@ import tools.jackson.databind.JsonNode;
 public class TmdbClient {
 
     private static final int MAX_CONCURRENT = 20;
+    static final java.time.Duration CONNECT_TIMEOUT = java.time.Duration.ofSeconds(3);
+    static final java.time.Duration READ_TIMEOUT = java.time.Duration.ofSeconds(5);
+    static final long PERMIT_WAIT_SECONDS = 5;
 
     private final RestClient http;
     private final TmdbProperties props;
@@ -28,7 +31,11 @@ public class TmdbClient {
 
     public TmdbClient(RestClient.Builder builder, TmdbProperties props) {
         this.props = props;
-        RestClient.Builder b = builder.baseUrl(props.baseUrl());
+        org.springframework.http.client.JdkClientHttpRequestFactory factory =
+                new org.springframework.http.client.JdkClientHttpRequestFactory(
+                        java.net.http.HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build());
+        factory.setReadTimeout(READ_TIMEOUT);
+        RestClient.Builder b = builder.requestFactory(factory).baseUrl(props.baseUrl());
         if (props.bearer()) {
             b = b.defaultHeader("Authorization", "Bearer " + props.token());
         }
@@ -37,7 +44,9 @@ public class TmdbClient {
 
     public JsonNode get(String path, Map<String, String> query) {
         try {
-            permits.acquire();
+            if (!permits.tryAcquire(PERMIT_WAIT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)) {
+                throw new org.springframework.web.client.ResourceAccessException("TMDB busy: no free connection");
+            }
         }
         catch (InterruptedException e) {
             Thread.currentThread().interrupt();

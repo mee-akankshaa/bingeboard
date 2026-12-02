@@ -20,7 +20,7 @@ class FeedController {
     static final int DEFAULT_SIZE = 30;
 
     /** The browser sends its whole profile with each request; the server stores nothing. */
-    record FeedRequest(TasteProfile profile, @Size(max = 5_000) List<String> exclude,
+    record FeedRequest(@Valid TasteProfile profile, @Size(max = 5_000) List<String> exclude,
             @Min(1) @Max(60) Integer size) {
     }
 

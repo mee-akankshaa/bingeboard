@@ -78,4 +78,29 @@ class FeedControllerTest {
         mvc.perform(post("/api/feed").contentType(MediaType.APPLICATION_JSON).content("{not json"))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    void feedRejectsOversizedBody() throws Exception {
+        String big = "{\"exclude\":[" + "\"movie:1\",".repeat(40_000) + "\"movie:2\"]}";
+        mvc.perform(post("/api/feed").contentType(MediaType.APPLICATION_JSON).content(big))
+                .andExpect(status().isPayloadTooLarge());
+        verifyNoInteractions(feed);
+    }
+
+    @Test
+    void feedRejectsTooManyEvents() throws Exception {
+        String events = "{\"key\":\"movie:1\",\"type\":\"OPEN\",\"at\":1},".repeat(1_001);
+        mvc.perform(post("/api/feed").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"profile\":{\"events\":[" + events.substring(0, events.length() - 1) + "]}}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(feed);
+    }
+
+    @Test
+    void outageIs503WithRetryMessage() throws Exception {
+        when(feed.feed(any(), anyList(), anyInt())).thenThrow(new dev.akanksha.bingeboard.reco.TitlesUnavailableException());
+        mvc.perform(post("/api/feed").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.detail").value("Titles unavailable, try again"));
+    }
 }

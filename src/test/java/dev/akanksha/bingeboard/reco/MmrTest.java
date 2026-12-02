@@ -37,4 +37,10 @@ class MmrTest {
     void returnsAllWhenFewerThanK() {
         assertThat(Mmr.select(candidates.subList(0, 2), 10, 0.7)).hasSize(2);
     }
+
+    @Test
+    void nonFiniteScoresDoNotCrash() {
+        List<Mmr.Scored> bad = List.of(new Mmr.Scored(t(1, 1, 0), Double.NaN), new Mmr.Scored(t(2, 0, 1), 0.5));
+        assertThat(Mmr.select(bad, 2, 0.7)).extracting(s -> s.t().id()).containsExactly(2L, 1L);
+    }
 }

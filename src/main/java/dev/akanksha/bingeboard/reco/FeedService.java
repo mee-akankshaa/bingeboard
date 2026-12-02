@@ -66,6 +66,9 @@ public class FeedService {
         Map<String, String> anchorTitles = new java.util.HashMap<>();
         List<FeedCard> page = Cards.fill(cards, ranked, size,
                 (t, card) -> new FeedCard(card, t.key(), Slot.FOR_YOU, reason(t, taste, anchorTitles)));
+        if (page.isEmpty() && !ranked.isEmpty()) {
+            throw new TitlesUnavailableException();
+        }
         int examined = page.isEmpty() ? ranked.size() : ranked.indexOf(catalogue.find(page.getLast().key()).orElseThrow()) + 1;
         boolean hasMore = eligible.size() > examined;
         return new FeedPage(page, hasMore, summary(taste));

@@ -31,7 +31,10 @@ public final class Mmr {
                     continue;
                 }
                 double value = lambda * pool.get(i).score() - (picked.isEmpty() ? 0 : (1 - lambda) * maxSim[i]);
-                if (value > bestValue) {
+                if (!Double.isFinite(value)) {
+                    value = Double.NEGATIVE_INFINITY;
+                }
+                if (best < 0 || value > bestValue) {
                     bestValue = value;
                     best = i;
                 }

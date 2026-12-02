@@ -49,23 +49,23 @@ class TitleControllerTest {
 
     @Test
     void detailsDefaultsCountryToIN() throws Exception {
-        when(details.details("tv", 7001, "IN")).thenReturn(sample("IN"));
-        mvc.perform(get("/api/titles/tv/7001"))
+        when(details.details("tv", 101, "IN")).thenReturn(sample("IN"));
+        mvc.perform(get("/api/titles/tv/101"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Village Diaries"))
                 .andExpect(jsonPath("$.country").value("IN"));
-        verify(details).details("tv", 7001, "IN");
+        verify(details).details("tv", 101, "IN");
     }
 
     @Test
     void detailsUsesRequestedCountryUppercased() throws Exception {
-        when(details.details("tv", 7001, "US")).thenReturn(sample("US"));
-        mvc.perform(get("/api/titles/tv/7001").param("country", "us")).andExpect(status().isOk());
+        when(details.details("tv", 101, "US")).thenReturn(sample("US"));
+        mvc.perform(get("/api/titles/tv/101").param("country", "us")).andExpect(status().isOk());
     }
 
     @Test
     void badCountryIs400() throws Exception {
-        mvc.perform(get("/api/titles/tv/7001").param("country", "INDIA")).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/titles/tv/101").param("country", "INDIA")).andExpect(status().isBadRequest());
         verifyNoInteractions(details);
     }
 
@@ -74,7 +74,7 @@ class TitleControllerTest {
         when(details.details(anyString(), anyLong(), anyString()))
                 .thenThrow(HttpServerErrorException.create(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE,
                         "secret upstream body api_key=abc", null, null, null));
-        mvc.perform(get("/api/titles/movie/9001"))
+        mvc.perform(get("/api/titles/movie/100"))
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.detail").value("Details unavailable, try again"))
                 .andExpect(content().string(not(containsString("api_key"))));
@@ -88,14 +88,21 @@ class TitleControllerTest {
 
     @Test
     void unknownIdIs404() throws Exception {
-        when(details.details(eq("movie"), eq(5L), anyString())).thenThrow(new TitleNotFoundException("movie:5"));
-        mvc.perform(get("/api/titles/movie/5")).andExpect(status().isNotFound());
+        when(details.details(eq("movie"), eq(100L), anyString())).thenThrow(new TitleNotFoundException("movie:100"));
+        mvc.perform(get("/api/titles/movie/100")).andExpect(status().isNotFound());
     }
 
     @Test
     void similarReturnsCards() throws Exception {
-        when(similar.similar("tv:7001", 20)).thenReturn(List.of());
-        mvc.perform(get("/api/titles/tv/7001/similar")).andExpect(status().isOk()).andExpect(jsonPath("$").isArray());
-        verify(similar).similar("tv:7001", 20);
+        when(similar.similar("tv:101", 20)).thenReturn(List.of());
+        mvc.perform(get("/api/titles/tv/101/similar")).andExpect(status().isOk()).andExpect(jsonPath("$").isArray());
+        verify(similar).similar("tv:101", 20);
+    }
+
+    @Test
+    void titleNotInCatalogueIs404WithoutCallingTmdb() throws Exception {
+        mvc.perform(get("/api/titles/tv/7001")).andExpect(status().isNotFound());
+        mvc.perform(get("/api/titles/movie/101")).andExpect(status().isNotFound()); // 101 is tv in the catalogue
+        verifyNoInteractions(details);
     }
 }

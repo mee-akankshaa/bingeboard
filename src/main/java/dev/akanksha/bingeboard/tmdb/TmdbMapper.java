@@ -15,6 +15,29 @@ public final class TmdbMapper {
     private TmdbMapper() {
     }
 
+    /**
+     * Drops what the details view never reads (crew, cast beyond the top 8) before the response is
+     * cached, so a long-running show's huge credits list doesn't sit in memory for hours.
+     */
+    public static JsonNode trim(JsonNode raw) {
+        if (!(raw instanceof tools.jackson.databind.node.ObjectNode obj)) {
+            return raw;
+        }
+        tools.jackson.databind.node.ObjectNode copy = obj.deepCopy();
+        for (String field : List.of("credits", "aggregate_credits")) {
+            if (copy.get(field) instanceof tools.jackson.databind.node.ObjectNode credits) {
+                credits.remove("crew");
+                if (credits.get("cast") instanceof tools.jackson.databind.node.ArrayNode cast) {
+                    while (cast.size() > CAST_LIMIT) {
+                        cast.remove(cast.size() - 1);
+                    }
+                }
+            }
+        }
+        copy.remove(List.of("production_companies", "networks", "created_by", "spoken_languages", "belongs_to_collection"));
+        return copy;
+    }
+
     public static TitleCard card(String type, JsonNode j) {
         return new TitleCard(j.path("id").asLong(), type, title(j), year(j), image("w342", j.path("poster_path")));
     }

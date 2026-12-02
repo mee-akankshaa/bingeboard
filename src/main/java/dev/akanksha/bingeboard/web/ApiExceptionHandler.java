@@ -33,6 +33,12 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY, "Details unavailable, try again");
     }
 
+    @ExceptionHandler(dev.akanksha.bingeboard.reco.TitlesUnavailableException.class)
+    ProblemDetail unavailable(dev.akanksha.bingeboard.reco.TitlesUnavailableException e) {
+        log.warn("Feed: {}", e.getMessage());
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "Titles unavailable, try again");
+    }
+
     @ExceptionHandler(ConstraintViolationException.class)
     ProblemDetail invalid(ConstraintViolationException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Invalid request");

@@ -22,7 +22,7 @@ public class TitleDetailsService {
     }
 
     public TitleDetails details(String type, long id, String country) {
-        JsonNode json = cache.get(type + ":" + id, () -> client.details(type, id));
+        JsonNode json = cache.get(type + ":" + id, () -> TmdbMapper.trim(client.details(type, id)));
         return TmdbMapper.details(type, json, country);
     }
 }

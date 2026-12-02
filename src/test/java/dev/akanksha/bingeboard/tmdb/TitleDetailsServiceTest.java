@@ -50,4 +50,15 @@ class TitleDetailsServiceTest {
         service.card("movie:1");
         verify(client, times(1)).summary("movie", 1);
     }
+
+    @Test
+    void cachedJsonIsTrimmedButMapsTheSame() {
+        tools.jackson.databind.JsonNode raw = TmdbMapperTest.fixture("movie-details.json");
+        ((tools.jackson.databind.node.ObjectNode) raw.path("credits")).putArray("crew").addObject().put("name", "X");
+        tools.jackson.databind.JsonNode trimmed = TmdbMapper.trim(raw);
+
+        assertThat(trimmed.path("credits").path("cast").size()).isEqualTo(8);
+        assertThat(trimmed.path("credits").has("crew")).isFalse();
+        assertThat(TmdbMapper.details("movie", trimmed, "IN")).isEqualTo(TmdbMapper.details("movie", raw, "IN"));
+    }
 }
