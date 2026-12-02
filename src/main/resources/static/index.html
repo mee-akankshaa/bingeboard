@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BingeBoard: an AI board of movies and series that learns your taste</title>
+  <meta name="description" content="Pick a few shows you love. BingeBoard learns from what you open and save, and shows where each title streams.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23f2a23a'/%3E%3Cpath d='M9 8h9a5 5 0 0 1 0 10H9zM9 18h10a5 5 0 0 1 0 10H9z' fill='%2314110f'/%3E%3C/svg%3E">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-saved" viewBox="0 0 24 24"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z" fill="currentColor"/></symbol>
+    <symbol id="i-similar" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="8" height="11" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><path d="M13 6h4a2 2 0 0 1 2 2v0M11 18H7a2 2 0 0 1-2-2" stroke-linecap="round"/></g></symbol>
+    <symbol id="i-hide" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 12s3.5-6 9-6c1.6 0 3 .5 4.2 1.2M21 12s-3.5 6-9 6c-1.6 0-3-.5-4.2-1.2"/><path d="M4 20 20 4"/></g></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" fill="currentColor"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" fill="currentColor"/></symbol>
+  </svg>
+
+  <div class="grain" aria-hidden="true"></div>
+
+  <!-- Onboarding -->
+  <section id="onboarding" class="onboarding" hidden>
+    <div class="ob-step" id="ob-chips">
+      <p class="eyebrow">Step 1 of 2</p>
+      <h1 class="display">What are you in the mood for<em>?</em></h1>
+      <p class="lede">Pick anything that sounds like you. BingeBoard starts here, then learns from what you open and save.</p>
+      <div id="chip-groups" class="chip-groups"></div>
+      <div class="ob-actions">
+        <button id="ob-next" class="btn btn-primary" disabled>Next</button>
+      </div>
+    </div>
+    <div class="ob-step" id="ob-picks" hidden>
+      <p class="eyebrow">Step 2 of 2</p>
+      <h1 class="display">Tap the ones you <em>loved.</em></h1>
+      <p class="lede"><span id="pick-count">Pick at least 3</span></p>
+      <div id="pick-grid" class="pick-grid"></div>
+      <div class="ob-actions sticky">
+        <button id="ob-back" class="btn btn-ghost">Back</button>
+        <button id="ob-done" class="btn btn-primary" disabled>Build my board</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- App -->
+  <div id="app" hidden>
+    <header class="topbar">
+      <a class="logo" href="#" id="logo" aria-label="BingeBoard home">
+        <span class="logo-mark" aria-hidden="true">B</span><span class="logo-word">Binge<em>Board</em></span>
+      </a>
+      <nav class="tabs" aria-label="Views">
+        <button class="tab" data-view="feed" aria-pressed="true">For you</button>
+        <button class="tab" data-view="saved" aria-pressed="false">Saved <span id="saved-count" class="count"></span></button>
+      </nav>
+      <div class="tools">
+        <button id="taste-btn" class="btn btn-taste" aria-expanded="false" aria-controls="taste-panel">
+          <svg class="icon"><use href="#i-spark"/></svg><span>Your taste</span>
+        </button>
+        <label class="country">
+          <span class="sr-only">Country for where to watch</span>
+          <select id="country"></select>
+        </label>
+      </div>
+    </header>
+
+    <aside id="taste-panel" class="taste-panel" hidden>
+      <p class="eyebrow">BingeBoard AI</p>
+      <p id="taste-text" class="taste-text"></p>
+      <p id="taste-regions" class="taste-regions"></p>
+      <p class="taste-note">Learned only from this browser: your picks, opens, time spent and saves. Nothing is stored on our server.</p>
+      <button id="reset" class="btn btn-ghost btn-small">Reset my taste</button>
+    </aside>
+
+    <main>
+      <div id="view-head" class="view-head" hidden>
+        <button id="view-back" class="btn btn-ghost btn-small"><svg class="icon"><use href="#i-back"/></svg>Back</button>
+        <h2 id="view-title" class="view-title"></h2>
+      </div>
+      <div id="board" class="board" aria-live="polite"></div>
+      <p id="empty" class="empty" hidden></p>
+      <div id="sentinel" class="sentinel" aria-hidden="true"></div>
+      <div id="loading" class="loading" hidden><span></span><span></span><span></span></div>
+    </main>
+
+    <footer class="footer">
+      <img src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_short-8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c.svg" alt="TMDB" width="110" height="14" loading="lazy">
+      <p>This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming data by JustWatch.</p>
+      <p class="made">A portfolio project built with Java, Spring Boot and Spring AI.</p>
+    </footer>
+  </div>
+
+  <!-- Details -->
+  <dialog id="details" class="details" aria-labelledby="d-title">
+    <button class="icon-btn close" id="d-close" aria-label="Close"><svg class="icon"><use href="#i-close"/></svg></button>
+    <div id="d-body" class="d-body"></div>
+  </dialog>
+
+  <div id="waking" class="waking" hidden role="status">
+    <div class="waking-card">
+      <div class="reel" aria-hidden="true"></div>
+      <p class="display">Waking up BingeBoard…</p>
+      <p>The free server naps when nobody is watching. This takes up to a minute, once.</p>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
