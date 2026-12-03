@@ -89,8 +89,8 @@ public class CatalogueBuilder {
     }
 
     /**
-     * @param maxNewTitles embed at most this many new titles in this run (0 = no limit). Gemini's free tier
-     *        allows about 1,000 embeddings a day, so a budgeted run fills the emptiest sections first and
+     * @param maxNewTitles embed at most this many new titles in this run (0 = no limit). Hosted APIs such as
+     *        Gemini's free tier allow about 1,000 embeddings a day, so a budgeted run fills the emptiest sections first and
      *        still writes a usable catalogue; a later run continues from the partial file.
      */
     public CatalogueBuilder(TmdbClient tmdb, EmbeddingModel embeddings, Map<Bucket, Integer> targets, String model,

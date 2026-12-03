@@ -18,7 +18,7 @@ class BingeBoardApplicationTests {
     Catalogue catalogue;
 
     @Test
-    void contextLoadsWithoutGeminiOrTmdbKeys() {
+    void contextLoadsWithoutAiOrTmdbKeys() {
         assertThat(catalogue.titles()).hasSize(24);
     }
 }
