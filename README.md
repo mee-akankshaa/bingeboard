@@ -2,13 +2,13 @@
 
 **An AI board of movies and series that learns your taste.** It works like Pinterest, but for what to watch next. You tell it what you're in the mood for and pick a few shows you loved, then it fills a poster board for you. It keeps learning from what you open, linger on, save or reject. Every card says *why* it's there ("Because you saved Dark"), and every title shows where to watch it, its seasons and episodes, its story and its cast.
 
-Built with **Java 21, Spring Boot 4 and Spring AI**. It's a portfolio project.
+Built with **Java 21, Spring Boot 4 and Spring AI** (embeddings from the open-source `nomic-embed-text` model via Ollama). It's a portfolio project.
 
 > **Project status**
-> - **Phase 1 code:** complete. 93 automated tests pass.
-> - **Browser checks:** 26/26 pass, on desktop and mobile.
-> - **Not live yet:** the real catalogue (about 3,000 titles) is built from TMDB, which needs a free TMDB API token that hasn't been set up yet.
-> - **Screenshots:** they come from the app running against a **local test catalogue of 24 titles and a mock TMDB server**, so the posters are generated placeholders. Everything else in them (layout, reasons, details, Your taste) is the real app.
+> - **Live:** **[bingeboard-osgm.onrender.com](https://bingeboard-osgm.onrender.com)** (free Render instance: the first visit after a quiet spell takes about a minute to wake up).
+> - **Phase 1:** complete. 96 automated tests pass.
+> - **Catalogue:** 2,826 real titles from TMDB across 8 sections, embedded with a local open-source model.
+> - **Screenshots:** taken from the real app with the real catalogue and live TMDB data, with 16 automated browser checks passing on desktop and mobile.
 
 ---
 
@@ -63,15 +63,15 @@ Built with **Java 21, Spring Boot 4 and Spring AI**. It's a portfolio project.
 |---|---|---|
 | Language | **Java 21** | Records for clean data types, and **virtual threads** to fetch many title cards in parallel without a thread pool to tune. |
 | Framework | **Spring Boot 4.2** | REST API, validation, configuration, ProblemDetail errors, and an embedded server in one runnable JAR. |
-| AI | **Spring AI 2.1** + **Google Gemini `gemini-embedding-2`** (768 dimensions) | Turns each title's story, genres, keywords, language and country into a "meaning vector". Spring AI's `EmbeddingModel` keeps the code provider-neutral. |
+| AI | **Spring AI 2.1** + **Ollama** running **`nomic-embed-text`** (768 dimensions) | Turns each title's story, genres, keywords, language and country into a "meaning vector". The open-source model runs locally, once, at build time: free, with no rate limit and no API key. Spring AI's `EmbeddingModel` keeps the code provider-neutral, so switching provider is a dependency and two properties. |
 | Recommendation maths | Plain Java (cosine similarity, weighted taste vector, MMR) | About 3,000 vectors fit in memory, so a brute-force scan takes milliseconds. No vector database to run or pay for. |
 | Title data | **TMDB API** (watch providers by **JustWatch**) | The one free source with movies *and* series, posters, seasons, and where-to-watch per country. |
 | JSON | **Jackson 3** | Spring Boot 4's default. |
 | HTTP client | Spring `RestClient` on the JDK `HttpClient` | Simple, with explicit timeouts. |
 | Frontend | **Vanilla HTML, CSS and JS** (ES modules) | No build step. CSS columns give the masonry layout, `<dialog>` the details modal, and `IntersectionObserver` the infinite scroll. |
 | Design | Dark "late-night cinema" theme, *Instrument Serif* + *Manrope*, amber accent, film grain | Gives the board its own identity instead of a template look. |
-| Tests | JUnit 5, AssertJ, Mockito, Spring `@WebMvcTest`, Playwright (browser checks) | 93 automated tests, plus 26 end-to-end browser checks at 1366 px and 390 px. |
-| Deploy | Docker (multi-stage, non-root) + **Render** Blueprint (free plan) | Runs in **182 MB of a 512 MB** container (measured). |
+| Tests | JUnit 5, AssertJ, Mockito, Spring `@WebMvcTest`, Playwright (browser checks) | 96 automated tests, plus 16 end-to-end browser checks at 1366 px and 390 px. |
+| Deploy | Docker (multi-stage, non-root) + **Render** Blueprint (free plan) | Runs in about **250 MB of a 512 MB** container with the full catalogue loaded (measured). |
 
 ---
 
@@ -83,7 +83,7 @@ Built with **Java 21, Spring Boot 4 and Spring AI**. It's a portfolio project.
 flowchart LR
     subgraph Offline["Once, offline: build the catalogue"]
         A[TMDB discover<br/>8 sections] --> B[Title text:<br/>story, genres, keywords,<br/>language, country]
-        B --> C[Spring AI + Gemini<br/>embeddings, 768-d]
+        B --> C[Spring AI + Ollama<br/>nomic-embed-text, 768-d]
         C --> D[(catalogue.json<br/>IDs + vectors only)]
     end
 
@@ -154,9 +154,9 @@ The top 200 by score are diversified with **Maximal Marginal Relevance** (λ 0.7
 
 | # | Challenge | Fix |
 |---|---|---|
-| 1 | **Gemini's free tier allows about 100 embedding requests a minute**, and the catalogue has about 3,000 titles. | The builder embeds in batches of 100, waits a full minute between batches, and saves progress after every batch with an atomic tmp-file-and-rename. An interrupted build resumes where it stopped. It refuses to resume with a different model or dimension, so two vector spaces never mix. |
+| 1 | **The first embedding provider, Gemini's free tier, allows only about 1,000 embeddings a day**, and the catalogue has about 2,800 titles. The build stopped at 900 titles, all from the first four sections. | Moved the one-off build to the open-source `nomic-embed-text` model on a local Ollama: free, no limit, the whole catalogue in about 11 minutes. The builder still embeds in batches of 100 and saves progress after every batch with an atomic tmp-file-and-rename, so an interrupted build resumes where it stopped. It refuses to resume with a different model or dimension, so two vector spaces never mix. For rate-limited hosted APIs, `MAX_NEW_TITLES` caps one run and fills the emptiest sections first. |
 | 2 | **TMDB's terms on storing data are unclear.** | Store only IDs and vectors. Fetch every visible detail live into memory-only caches with a time limit and a size cap. |
-| 3 | **The web app crashed at startup without a Gemini key.** Spring AI's Google auto-configuration demands a project ID even when unused. | Gemini is only needed to *build* the catalogue, so the web app excludes that auto-configuration and the `build-catalogue` profile switches it back on. The live site needs no AI key at all. |
+| 3 | **The web app crashed at startup without an AI key.** Spring AI's auto-configuration wanted provider settings even though the site never embeds anything. | Embeddings are only needed to *build* the catalogue, so the web app turns every Spring AI model off (`spring.ai.model.*=none`) and only the `build-catalogue` profile switches embeddings on. The live site needs no AI key or AI server at all. |
 | 4 | **A slow TMDB could freeze the whole app** (found in code review). No timeouts and unbounded waits meant 20 stalled calls held every connection permit. | 3 s connect and 5 s read timeouts, a permit wait with a limit, and a limit on parallel card fetches. A test with a socket that never answers proves it fails fast. |
 | 5 | **One giant JSON body could exhaust 512 MB of memory.** | A 256 KB request-body filter (413), size limits on events (1,000), chips (50), `shown` (2,000) and `exclude` (5,000), then the 200-event cap in the taste builder. |
 | 6 | **A hostile timestamp crashed the feed.** `Long.MIN_VALUE` overflowed the age into NaN, and MMR then picked index −1. | Timestamps are clamped to the last 365 days and future times to now. MMR treats NaN scores as lowest. Events with no timestamp are ignored instead of rejecting the request. |
@@ -168,14 +168,16 @@ The top 200 by score are diversified with **Maximal Marginal Relevance** (λ 0.7
 | 12 | **Warm-up and the first visitor fetched the same card twice.** | The TTL cache is single-flight: concurrent requests for one key share one load, and a failed load isn't cached. |
 | 13 | **Spring Initializr generated `4.2.0.RELEASE`**, which doesn't exist on Maven Central. | Pinned to `4.2.0`. |
 | 14 | **A CSS `display:flex` overrode the `hidden` attribute**, so every state showed at once. | `[hidden]{display:none!important}`. |
+| 15 | **The real catalogue build failed with "TMDB busy"**: each batch fired 100 parallel fetches at a client that allows 20, and queued calls gave up after 5 s. | The builder fetches at most 10 titles at a time. A test that fails without the fix checks the limit. |
+| 16 | **One slow TMDB response aborted the whole build.** | I/O errors are retried up to 3 times with a short back-off. Tested. |
+| 17 | **The TMDB key must never be public.** A v3 key travels in the request URL, which Spring puts into I/O error messages and so into logs. | The key is read from an environment variable or a git-ignored `.env` file, and I/O error messages have the key replaced with `***` before they are logged. |
 
-The whole branch was also reviewed by a separate AI reviewer. It found 0 critical, 5 important and 8 minor issues, and all 13 are fixed above, each with a test that failed first.
+The whole branch was also reviewed by a separate AI reviewer. It found 0 critical, 5 important and 8 minor issues, and all 13 are fixed above, each with a test that failed first. Fixes 15 and 16 also came with tests that fail without them.
 
 ---
 
 ## Limitations (honest list)
 
-- **Not deployed yet:** the real catalogue build needs a TMDB API token.
 - **Where-to-watch data is only as fresh as JustWatch's data on TMDB**, and is per country.
 - **Free Render instances sleep after 15 minutes**, so the first visit after a nap takes about a minute ("Waking up BingeBoard…" is shown).
 - **Profiles are per browser.** There are no accounts, so clearing site data resets your taste.
@@ -191,32 +193,38 @@ The whole branch was also reviewed by a separate AI reviewer. It found 0 critica
 
 ## Run it
 
-**Requirements:** JDK 21 (the Maven wrapper is included). The steps below need these keys:
-- step 1 needs a TMDB API Read Access Token (free) and a Gemini API key (free);
-- steps 2 and 3 need only the TMDB token.
+**Requirements:** JDK 21 (the Maven wrapper is included) and a free TMDB key: either the v4 *API Read Access Token* (`eyJ...`, sent as a Bearer header) or the v3 *API Key* (sent as `api_key`). Both work.
+
+Put the key in a `.env` file in the project root. It is git-ignored and Docker-ignored, and the app reads it on start:
 
 ```bash
-# 1. Build the catalogue once (about 35 min because of the free-tier throttle; resumable)
-TMDB_TOKEN=eyJ... GEMINI_API_KEY=... ./mvnw spring-boot:run -Dspring-boot.run.profiles=build-catalogue
+echo "TMDB_TOKEN=your-key" > .env
+```
+
+```bash
+# 1. Build the catalogue once (about 11 min; resumable). Needs a local Ollama with the embedding model:
+docker run -d --name ollama -p 127.0.0.1:11434:11434 ollama/ollama
+docker exec ollama ollama pull nomic-embed-text
+./mvnw spring-boot:run -Dspring-boot.run.profiles=build-catalogue
 
 # 2. Run the app
-TMDB_TOKEN=eyJ... ./mvnw spring-boot:run
+./mvnw spring-boot:run
 # open http://localhost:8080
 
 # 3. Tests (no keys needed)
 ./mvnw test
 ```
 
-Keys are read only from environment variables. None is committed to this repo.
+Keys come only from environment variables or the git-ignored `.env`. None is committed to this repo.
 
-**Deploy to Render:** push to GitHub, open `https://render.com/deploy?repo=https://github.com/mee-akankshaa/bingeboard`, and enter `TMDB_TOKEN` when asked. `render.yaml` uses the free plan with `/api/info` as the health check.
+**Deploy to Render:** create a Web Service from this repo (Docker runtime, free plan) or use the `render.yaml` Blueprint, and set `TMDB_TOKEN` in the service's environment. The live site does not need Ollama or any AI key.
 
 ## Project layout
 
 ```
 src/main/java/dev/akanksha/bingeboard/
   catalogue/        Catalogue, codec (float16 vectors), vector maths, config
-  catalogue/build/  offline builder: TMDB discover → Spring AI embeddings → catalogue.json
+  catalogue/build/  offline builder: TMDB discover → Spring AI (Ollama) embeddings → catalogue.json
   tmdb/             TMDB client (timeouts, rate cap), mapper, live caches, warm-up
   reco/             taste vector, feed scoring, MMR, More like this, onboarding
   web/              REST controllers, error handling, request-size filter
@@ -227,6 +235,6 @@ src/main/resources/static/   index.html, styles.css, app.js, profile.js
 
 - Title data and images: [TMDB](https://www.themoviedb.org). *This product uses the TMDB API but is not endorsed or certified by TMDB.*
 - Streaming availability: JustWatch, via TMDB.
-- Embeddings: Google Gemini via Spring AI.
+- Embeddings: [`nomic-embed-text`](https://ollama.com/library/nomic-embed-text) (Nomic AI, Apache 2.0) via Ollama and Spring AI.
 
 Built by **Akanksha Dubey**.
