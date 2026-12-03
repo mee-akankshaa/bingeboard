@@ -80,10 +80,22 @@ public class CatalogueBuilder {
     private final int dimensions;
     private final Sleeper sleeper;
     private final Clock clock;
+    private final int maxNewTitles;
     private Instant lastEmbed;
 
     public CatalogueBuilder(TmdbClient tmdb, EmbeddingModel embeddings, Map<Bucket, Integer> targets, String model,
             int dimensions, Sleeper sleeper, Clock clock) {
+        this(tmdb, embeddings, targets, model, dimensions, sleeper, clock, 0);
+    }
+
+    /**
+     * @param maxNewTitles embed at most this many new titles in this run (0 = no limit). Gemini's free tier
+     *        allows about 1,000 embeddings a day, so a budgeted run fills the emptiest sections first and
+     *        still writes a usable catalogue; a later run continues from the partial file.
+     */
+    public CatalogueBuilder(TmdbClient tmdb, EmbeddingModel embeddings, Map<Bucket, Integer> targets, String model,
+            int dimensions, Sleeper sleeper, Clock clock, int maxNewTitles) {
+        this.maxNewTitles = maxNewTitles;
         this.tmdb = tmdb;
         this.embeddings = embeddings;
         this.targets = new EnumMap<>(targets);
@@ -123,6 +135,10 @@ public class CatalogueBuilder {
         List<Pending> todo = state.pending().stream()
                 .filter(p -> !state.vectors().containsKey(p.key()) && !state.dropped().contains(p.key()))
                 .toList();
+        if (maxNewTitles > 0 && todo.size() > maxNewTitles) {
+            todo = leastFilledFirst(todo, state, maxNewTitles);
+            log.info("Catalogue: budget of {} new titles this run, spread across the emptiest sections", maxNewTitles);
+        }
         for (int from = 0; from < todo.size(); from += BATCH) {
             List<Pending> batch = todo.subList(from, Math.min(from + BATCH, todo.size()));
             Map<Pending, String> texts = texts(batch, state.dropped());
@@ -283,6 +299,36 @@ public class CatalogueBuilder {
             }
         }
         return vectors;
+    }
+
+    /** Picks up to {@code budget} titles, one at a time from whichever section has the fewest so far. */
+    private static List<Pending> leastFilledFirst(List<Pending> todo, State state, int budget) {
+        Map<Bucket, java.util.ArrayDeque<Pending>> queues = new EnumMap<>(Bucket.class);
+        for (Pending p : todo) {
+            queues.computeIfAbsent(p.bucket(), b -> new java.util.ArrayDeque<>()).add(p);
+        }
+        Map<Bucket, Integer> filled = new EnumMap<>(Bucket.class);
+        for (Pending p : state.pending()) {
+            if (state.vectors().containsKey(p.key())) {
+                filled.merge(p.bucket(), 1, Integer::sum);
+            }
+        }
+        Set<Pending> chosen = new HashSet<>();
+        while (chosen.size() < budget) {
+            Bucket next = null;
+            for (Map.Entry<Bucket, java.util.ArrayDeque<Pending>> e : queues.entrySet()) {
+                if (!e.getValue().isEmpty() && (next == null
+                        || filled.getOrDefault(e.getKey(), 0) < filled.getOrDefault(next, 0))) {
+                    next = e.getKey();
+                }
+            }
+            if (next == null) {
+                break;
+            }
+            chosen.add(queues.get(next).poll());
+            filled.merge(next, 1, Integer::sum);
+        }
+        return todo.stream().filter(chosen::contains).toList(); // keep rank order within each section
     }
 
     private Catalogue toCatalogue(State state) {

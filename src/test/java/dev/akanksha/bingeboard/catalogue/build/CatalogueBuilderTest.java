@@ -230,6 +230,34 @@ class CatalogueBuilderTest {
     }
 
     @Test
+    void dailyBudgetSpreadsNewTitlesAcrossTheLeastFilledSectionsAndStillWritesACatalogue() throws Exception {
+        // Gemini's free tier allows about 1,000 embeddings a day. A budgeted run must fill the emptiest
+        // sections first, embed the chips, and write a usable catalogue from what is embedded so far.
+        Path partial = dir.resolve("p.json");
+        Path out = dir.resolve("catalogue.json");
+        List<Integer> first = new ArrayList<>();
+        // Day 1 dies on quota after one batch of 100 (all from the first sections in fill order).
+        assertThatThrownBy(() -> builder(fakeEmbedding(first, 1), targets(30), new ArrayList<>()).build(partial, out))
+                .hasMessageContaining("quota");
+
+        List<Integer> second = new ArrayList<>();
+        Clock fixed = Clock.fixed(Instant.parse("2026-12-02T00:00:00Z"), ZoneOffset.UTC);
+        new CatalogueBuilder(fakeTmdb(), fakeEmbedding(second, -1), targets(30), "test-embed", 3, d -> { }, fixed, 60)
+                .build(partial, out);
+
+        Catalogue c = read(out);
+        assertThat(c.titles()).hasSize(100 + 60);
+        assertThat(c.chips()).filteredOn(ch -> ch.bucket() == null).allSatisfy(ch -> assertThat(ch.vector()).isNotNull());
+        Map<Bucket, Long> perBucket = new EnumMap<>(Bucket.class);
+        for (Bucket b : Bucket.values()) {
+            perBucket.put(b, c.titles().stream().filter(t -> t.bucket() == b).count());
+        }
+        assertThat(perBucket.values()).allSatisfy(n -> assertThat(n).isGreaterThan(0)); // no section left empty
+        int titleEmbeds = second.subList(0, second.size() - 1).stream().mapToInt(Integer::intValue).sum();
+        assertThat(titleEmbeds).isEqualTo(60); // the budget, nothing more; the last batch is the chips
+    }
+
+    @Test
     void specificBucketsWinTitlesThatAlsoMatchGlobalMovies() throws Exception {
         Path out = dir.resolve("catalogue.json");
         builder(fakeEmbedding(new ArrayList<>(), -1), targets(5), new ArrayList<>()).build(dir.resolve("p.json"), out);

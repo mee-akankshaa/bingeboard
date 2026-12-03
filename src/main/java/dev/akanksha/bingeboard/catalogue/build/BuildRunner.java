@@ -24,10 +24,13 @@ class BuildRunner implements CommandLineRunner {
     private final EmbeddingModel embeddings;
     private final String model;
     private final int dimensions;
+    private final int maxNewTitles;
 
     BuildRunner(TmdbClient tmdb, EmbeddingModel embeddings,
             @Value("${spring.ai.google.genai.embedding.text.options.model}") String model,
-            @Value("${spring.ai.google.genai.embedding.text.options.dimensions}") int dimensions) {
+            @Value("${spring.ai.google.genai.embedding.text.options.dimensions}") int dimensions,
+            @Value("${bingeboard.build.max-new-titles:0}") int maxNewTitles) {
+        this.maxNewTitles = maxNewTitles;
         this.tmdb = tmdb;
         this.embeddings = embeddings;
         this.model = model;
@@ -37,7 +40,7 @@ class BuildRunner implements CommandLineRunner {
     @Override
     public void run(String... args) {
         new CatalogueBuilder(tmdb, embeddings, CatalogueBuilder.defaultTargets(), model, dimensions,
-                d -> Thread.sleep(d), Clock.systemUTC())
+                d -> Thread.sleep(d), Clock.systemUTC(), maxNewTitles)
                 .build(Path.of("catalogue-build/partial.json"), Path.of("src/main/resources/catalogue/catalogue.json"));
     }
 }
