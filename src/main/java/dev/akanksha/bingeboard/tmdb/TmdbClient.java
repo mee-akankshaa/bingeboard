@@ -61,9 +61,21 @@ public class TmdbClient {
             }
             throw e;
         }
+        catch (org.springframework.web.client.ResourceAccessException e) {
+            // I/O errors put the full request URL in the message; with a v3 key that URL holds api_key.
+            throw new org.springframework.web.client.ResourceAccessException(redact(e.getMessage()));
+        }
         finally {
             permits.release();
         }
+    }
+
+    private String redact(String message) {
+        String token = props.token();
+        if (message == null || token == null || token.isBlank()) {
+            return message;
+        }
+        return message.replace(token, "***");
     }
 
     private java.net.URI build(UriBuilder u, String path, Map<String, String> query) {

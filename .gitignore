@@ -36,3 +36,7 @@ build/
 
 # catalogue build progress (resumable)
 catalogue-build/
+
+# local secrets (never commit)
+.env
+.env.*
