@@ -186,6 +186,50 @@ class CatalogueBuilderTest {
     }
 
     @Test
+    void fetchesTitleTextWithBoundedConcurrency() throws Exception {
+        // A batch of 100 titles used to fire 100 parallel fetches; behind the client's 20 permits with a
+        // 5 s wait, the queued calls failed with "TMDB busy". The builder must cap its own concurrency.
+        TmdbClient tmdb = fakeTmdb();
+        AtomicInteger inFlight = new AtomicInteger();
+        AtomicInteger maxInFlight = new AtomicInteger();
+        when(tmdb.summary(anyString(), anyLong())).thenAnswer(inv -> {
+            maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+            try {
+                Thread.sleep(5);
+                return JSON.readTree("{\"title\":\"T\"}");
+            }
+            finally {
+                inFlight.decrementAndGet();
+            }
+        });
+        Clock fixed = Clock.fixed(Instant.parse("2026-12-02T00:00:00Z"), ZoneOffset.UTC);
+        new CatalogueBuilder(tmdb, fakeEmbedding(new ArrayList<>(), -1), targets(30), "m", 3, d -> { }, fixed)
+                .build(dir.resolve("p.json"), dir.resolve("catalogue.json"));
+
+        // well under TmdbClient's 20 permits, so no queued call can time out waiting for one
+        assertThat(maxInFlight.get()).isBetween(2, 10);
+    }
+
+    @Test
+    void retriesATransientTmdbFailureInsteadOfAbortingTheBuild() throws Exception {
+        TmdbClient tmdb = fakeTmdb();
+        AtomicInteger failures = new AtomicInteger();
+        when(tmdb.keywords(anyString(), anyLong())).thenAnswer(inv -> {
+            if ((long) inv.getArgument(1) == 12 && failures.getAndIncrement() == 0) {
+                throw new org.springframework.web.client.ResourceAccessException("Request cancelled");
+            }
+            return JSON.readTree("{}");
+        });
+        Clock fixed = Clock.fixed(Instant.parse("2026-12-02T00:00:00Z"), ZoneOffset.UTC);
+        Path out = dir.resolve("catalogue.json");
+        new CatalogueBuilder(tmdb, fakeEmbedding(new ArrayList<>(), -1), targets(5), "m", 3, d -> { }, fixed)
+                .build(dir.resolve("p.json"), out);
+
+        assertThat(failures.get()).isGreaterThanOrEqualTo(2); // failed once, then the retry was answered
+        assertThat(read(out).titles()).hasSize(5 * Bucket.values().length);
+    }
+
+    @Test
     void specificBucketsWinTitlesThatAlsoMatchGlobalMovies() throws Exception {
         Path out = dir.resolve("catalogue.json");
         builder(fakeEmbedding(new ArrayList<>(), -1), targets(5), new ArrayList<>()).build(dir.resolve("p.json"), out);

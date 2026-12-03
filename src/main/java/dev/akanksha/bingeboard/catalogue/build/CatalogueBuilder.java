@@ -49,6 +49,9 @@ public class CatalogueBuilder {
     }
 
     static final int BATCH = 100;
+    static final int TEXT_CONCURRENCY = 10;
+    static final int FETCH_ATTEMPTS = 3;
+    static final Duration RETRY_BACKOFF = Duration.ofMillis(500);
     static final Duration WINDOW = Duration.ofSeconds(60);
     private static final int MAX_PAGES = 500;
     private static final Logger log = LoggerFactory.getLogger(CatalogueBuilder.class);
@@ -192,8 +195,19 @@ public class CatalogueBuilder {
         Map<Pending, String> out = new LinkedHashMap<>();
         try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
             Map<Pending, Future<Optional<String>>> futures = new LinkedHashMap<>();
+            // Each title makes two sequential TMDB calls. Keep in-flight calls below the client's
+            // permit pool, so queued calls never hit its fail-fast permit wait (offline build only).
+            java.util.concurrent.Semaphore inFlight = new java.util.concurrent.Semaphore(TEXT_CONCURRENCY);
             for (Pending p : batch) {
-                futures.put(p, pool.submit(() -> text(p)));
+                futures.put(p, pool.submit(() -> {
+                    inFlight.acquire();
+                    try {
+                        return text(p);
+                    }
+                    finally {
+                        inFlight.release();
+                    }
+                }));
             }
             for (Map.Entry<Pending, Future<Optional<String>>> e : futures.entrySet()) {
                 Optional<String> text;
@@ -215,13 +229,30 @@ public class CatalogueBuilder {
     }
 
     private Optional<String> text(Pending p) {
-        try {
-            JsonNode details = tmdb.summary(p.type(), p.id());
-            JsonNode keywords = tmdb.keywords(p.type(), p.id());
-            return Optional.of(EmbeddingText.of(details, keywords, p.type()));
-        }
-        catch (TitleNotFoundException e) {
-            return Optional.empty();
+        // One slow or dropped TMDB call must not abort a 35-minute build: retry I/O errors a few times.
+        for (int attempt = 1; ; attempt++) {
+            try {
+                JsonNode details = tmdb.summary(p.type(), p.id());
+                JsonNode keywords = tmdb.keywords(p.type(), p.id());
+                return Optional.of(EmbeddingText.of(details, keywords, p.type()));
+            }
+            catch (TitleNotFoundException e) {
+                return Optional.empty();
+            }
+            catch (org.springframework.web.client.ResourceAccessException e) {
+                if (attempt >= FETCH_ATTEMPTS) {
+                    throw e;
+                }
+                log.warn("TMDB fetch for {} failed (attempt {}/{}), retrying: {}", p.key(), attempt, FETCH_ATTEMPTS,
+                        e.getMessage());
+                try {
+                    Thread.sleep(RETRY_BACKOFF.multipliedBy(attempt));
+                }
+                catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
         }
     }
 
